@@ -1,0 +1,6 @@
+{
+  "name": "Dudi PDF Editor",
+  "description": "All-in-one 100% offline PDF editor, Magic AI Background Remover, and conversational AI document assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

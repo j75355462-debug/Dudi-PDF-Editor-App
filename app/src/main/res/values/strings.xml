@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Dudi PDF Editor</string>
+    <string name="pdf_viewer_title">PDF Reader</string>
+    <string name="pdf_viewer_browse_btn">Browse Local PDF</string>
+    <string name="pdf_viewer_open_other">Open PDF</string>
+    <string name="pdf_viewer_share">Share PDF</string>
+    <string name="pdf_viewer_no_file_title">Open &amp; Read Any Local PDF</string>
+    <string name="pdf_viewer_no_file_subtitle">Select a PDF from your device storage or jump back into a recent file with smooth zoom, page thumbnails, night mode, printing &amp; sharing.</string>
+</resources>
