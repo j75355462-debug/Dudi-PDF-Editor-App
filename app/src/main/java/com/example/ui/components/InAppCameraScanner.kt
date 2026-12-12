@@ -131,12 +131,14 @@ fun InAppCameraScanner(
     val systemCameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        if (success && tempCameraFile != null && tempCameraUri != null) {
+        val file = tempCameraFile
+        val uri = tempCameraUri
+        if (success && file != null && uri != null) {
             try {
-                val bmp = BitmapFactory.decodeFile(tempCameraFile!!.absolutePath)
+                val bmp = BitmapFactory.decodeFile(file.absolutePath)
                 if (bmp != null) {
                     tempBitmapForCrop = bmp
-                    tempUriForCrop = tempCameraUri
+                    tempUriForCrop = uri
                 }
             } catch (e: Exception) {
                 Toast.makeText(context, "Camera capture error: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
@@ -146,7 +148,11 @@ fun InAppCameraScanner(
 
     LaunchedEffect(Unit) {
         if (!hasCameraPermission) {
-            permissionLauncher.launch(android.Manifest.permission.CAMERA)
+            try {
+                permissionLauncher.launch(android.Manifest.permission.CAMERA)
+            } catch (e: Exception) {
+                cameraUnavailable = true
+            }
         }
     }
 
@@ -168,33 +174,37 @@ fun InAppCameraScanner(
                         )
                     }
 
-                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                    cameraProviderFuture.addListener({
-                        try {
-                            val cameraProvider = cameraProviderFuture.get()
-                            val preview = Preview.Builder().build().also {
-                                it.surfaceProvider = previewView.surfaceProvider
+                    try {
+                        val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                        cameraProviderFuture.addListener({
+                            try {
+                                val cameraProvider = cameraProviderFuture.get()
+                                val preview = Preview.Builder().build().also {
+                                    it.surfaceProvider = previewView.surfaceProvider
+                                }
+
+                                val capture = ImageCapture.Builder()
+                                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                                    .build()
+                                imageCapture = capture
+
+                                val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+
+                                cameraProvider.unbindAll()
+                                val cam = cameraProvider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    cameraSelector,
+                                    preview,
+                                    capture
+                                )
+                                cameraControl = cam
+                            } catch (exc: Exception) {
+                                cameraUnavailable = true
                             }
-
-                            val capture = ImageCapture.Builder()
-                                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                                .build()
-                            imageCapture = capture
-
-                            val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-
-                            cameraProvider.unbindAll()
-                            val cam = cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                cameraSelector,
-                                preview,
-                                capture
-                            )
-                            cameraControl = cam
-                        } catch (exc: Exception) {
-                            cameraUnavailable = true
-                        }
-                    }, ContextCompat.getMainExecutor(ctx))
+                        }, ContextCompat.getMainExecutor(ctx))
+                    } catch (exc: Exception) {
+                        cameraUnavailable = true
+                    }
 
                     previewView
                 }
@@ -290,7 +300,11 @@ fun InAppCameraScanner(
                 // Action 1: Gallery
                 Button(
                     onClick = {
-                        galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        try {
+                            galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Gallery unavailable: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = DudiRedPrimary),
                     shape = RoundedCornerShape(10.dp),
@@ -306,14 +320,18 @@ fun InAppCameraScanner(
                 // Action 2: Load Instant Sample
                 OutlinedButton(
                     onClick = {
-                        val bmp = SamplePdfGenerator.createSampleOcrBitmap()
-                        val file = PdfEngineUtils.getOutputFile(context, "Sample_Invoice_${System.currentTimeMillis()}", "jpg")
-                        FileOutputStream(file).use { out ->
-                            bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                        try {
+                            val bmp = SamplePdfGenerator.createSampleOcrBitmap()
+                            val file = PdfEngineUtils.getOutputFile(context, "Sample_Invoice_${System.currentTimeMillis()}", "jpg")
+                            FileOutputStream(file).use { out ->
+                                bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                            }
+                            val shareUri = PdfEngineUtils.getShareableUri(context, file)
+                            tempBitmapForCrop = bmp
+                            tempUriForCrop = shareUri
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Failed to load sample: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
                         }
-                        val shareUri = PdfEngineUtils.getShareableUri(context, file)
-                        tempBitmapForCrop = bmp
-                        tempUriForCrop = shareUri
                     },
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
@@ -395,8 +413,14 @@ fun InAppCameraScanner(
             if (cameraControl != null) {
                 IconButton(
                     onClick = {
-                        isFlashOn = !isFlashOn
-                        cameraControl?.cameraControl?.enableTorch(isFlashOn)
+                        try {
+                            val nextFlash = !isFlashOn
+                            isFlashOn = nextFlash
+                            cameraControl?.cameraControl?.enableTorch(nextFlash)
+                        } catch (e: Exception) {
+                            isFlashOn = false
+                            Toast.makeText(context, "Flash unavailable on this device", Toast.LENGTH_SHORT).show()
+                        }
                     },
                     modifier = Modifier
                         .size(42.dp)
@@ -427,7 +451,11 @@ fun InAppCameraScanner(
                 // Gallery button
                 IconButton(
                     onClick = {
-                        galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        try {
+                            galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Gallery unavailable: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                        }
                     },
                     modifier = Modifier
                         .size(50.dp)
@@ -455,33 +483,44 @@ fun InAppCameraScanner(
                                 val cap = imageCapture
                                 if (cap != null && !isCapturing) {
                                     isCapturing = true
-                                    val photoFile = PdfEngineUtils.getOutputFile(
-                                        context,
-                                        "Scan_${System.currentTimeMillis()}",
-                                        "jpg"
-                                    )
-                                    val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
+                                    try {
+                                        val photoFile = PdfEngineUtils.getOutputFile(
+                                            context,
+                                            "Scan_${System.currentTimeMillis()}",
+                                            "jpg"
+                                        )
+                                        val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
 
-                                    cap.takePicture(
-                                        outputOptions,
-                                        ContextCompat.getMainExecutor(context),
-                                        object : ImageCapture.OnImageSavedCallback {
-                                            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                                                isCapturing = false
-                                                val uri = PdfEngineUtils.getShareableUri(context, photoFile)
-                                                val bmp = BitmapFactory.decodeFile(photoFile.absolutePath)
-                                                if (bmp != null) {
-                                                    tempBitmapForCrop = bmp
-                                                    tempUriForCrop = uri
+                                        cap.takePicture(
+                                            outputOptions,
+                                            ContextCompat.getMainExecutor(context),
+                                            object : ImageCapture.OnImageSavedCallback {
+                                                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                                                    isCapturing = false
+                                                    try {
+                                                        val uri = PdfEngineUtils.getShareableUri(context, photoFile)
+                                                        val bmp = BitmapFactory.decodeFile(photoFile.absolutePath)
+                                                        if (bmp != null) {
+                                                            tempBitmapForCrop = bmp
+                                                            tempUriForCrop = uri
+                                                        } else {
+                                                            Toast.makeText(context, "Captured image could not be decoded", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    } catch (e: Exception) {
+                                                        Toast.makeText(context, "Error processing capture: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+
+                                                override fun onError(exc: ImageCaptureException) {
+                                                    isCapturing = false
+                                                    Toast.makeText(context, "Capture error: ${exc.message}", Toast.LENGTH_SHORT).show()
                                                 }
                                             }
-
-                                            override fun onError(exc: ImageCaptureException) {
-                                                isCapturing = false
-                                                Toast.makeText(context, "Capture error: ${exc.message}", Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
-                                    )
+                                        )
+                                    } catch (e: Exception) {
+                                        isCapturing = false
+                                        Toast.makeText(context, "Camera capture failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = DudiRedPrimary),
@@ -494,14 +533,18 @@ fun InAppCameraScanner(
                 // Sample Document Button
                 IconButton(
                     onClick = {
-                        val bmp = SamplePdfGenerator.createSampleOcrBitmap()
-                        val file = PdfEngineUtils.getOutputFile(context, "Sample_Invoice_${System.currentTimeMillis()}", "jpg")
-                        FileOutputStream(file).use { out ->
-                            bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                        try {
+                            val bmp = SamplePdfGenerator.createSampleOcrBitmap()
+                            val file = PdfEngineUtils.getOutputFile(context, "Sample_Invoice_${System.currentTimeMillis()}", "jpg")
+                            FileOutputStream(file).use { out ->
+                                bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                            }
+                            val shareUri = PdfEngineUtils.getShareableUri(context, file)
+                            tempBitmapForCrop = bmp
+                            tempUriForCrop = shareUri
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Failed to load sample: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
                         }
-                        val shareUri = PdfEngineUtils.getShareableUri(context, file)
-                        tempBitmapForCrop = bmp
-                        tempUriForCrop = shareUri
                     },
                     modifier = Modifier
                         .size(50.dp)
@@ -514,8 +557,8 @@ fun InAppCameraScanner(
         }
 
         // --- EXTREMELY POLISHED, INTERACTIVE CROP BOX SYSTEM OVERLAY ---
-        if (tempBitmapForCrop != null) {
-            val originalBmp = tempBitmapForCrop!!
+        val originalBmp = tempBitmapForCrop
+        if (originalBmp != null) {
             var topCrop by remember { mutableStateOf(0.05f) }
             var bottomCrop by remember { mutableStateOf(0.05f) }
             var leftCrop by remember { mutableStateOf(0.05f) }

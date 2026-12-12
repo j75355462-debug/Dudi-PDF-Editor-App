@@ -256,17 +256,30 @@ fun HistoryScreen(
                                             // Share
                                             IconButton(
                                                 onClick = {
-                                                    val uri = PdfEngineUtils.getShareableUri(context, file)
-                                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                        type = if (doc.fileName.endsWith(".docx")) {
-                                                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                                                        } else {
-                                                            "application/pdf"
+                                                    try {
+                                                        val uri = PdfEngineUtils.getShareableUri(context, file)
+                                                        val mime = when {
+                                                            doc.fileName.endsWith(".docx", ignoreCase = true) ->
+                                                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                                                            doc.fileName.endsWith(".png", ignoreCase = true) -> "image/png"
+                                                            doc.fileName.endsWith(".jpg", ignoreCase = true) ||
+                                                                doc.fileName.endsWith(".jpeg", ignoreCase = true) -> "image/jpeg"
+                                                            doc.fileName.endsWith(".txt", ignoreCase = true) -> "text/plain"
+                                                            else -> "application/pdf"
                                                         }
-                                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                            type = mime
+                                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                        }
+                                                        context.startActivity(Intent.createChooser(shareIntent, "Share Document"))
+                                                    } catch (e: Exception) {
+                                                        android.widget.Toast.makeText(
+                                                            context,
+                                                            "Unable to share file: ${e.localizedMessage}",
+                                                            android.widget.Toast.LENGTH_SHORT
+                                                        ).show()
                                                     }
-                                                    context.startActivity(Intent.createChooser(shareIntent, "Share Document"))
                                                 },
                                                 modifier = Modifier.size(34.dp)
                                             ) {

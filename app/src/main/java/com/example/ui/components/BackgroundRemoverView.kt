@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -8,6 +10,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -40,7 +43,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
@@ -156,6 +158,42 @@ fun BackgroundRemoverView(
         }
     }
 
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            try {
+                cameraLauncher.launch(null)
+            } catch (e: Exception) {
+                Toast.makeText(context, "Camera unavailable: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(context, "Camera permission is required to capture photo", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun launchGalleryPicker() {
+        try {
+            photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } catch (e: Exception) {
+            Toast.makeText(context, "Gallery unavailable: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun launchCameraWithPermission() {
+        try {
+            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                cameraLauncher.launch(null)
+            } else {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        } catch (e: Exception) {
+            Toast.makeText(context, "Camera unavailable: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     // Load initial image if provided
     LaunchedEffect(initialImageUri) {
         if (initialImageUri != null && sourceBitmap == null) {
@@ -201,8 +239,7 @@ fun BackgroundRemoverView(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(vertical = 4.dp)
     ) {
         // Hero Header Card
         Card(
@@ -269,13 +306,15 @@ fun BackgroundRemoverView(
                     // Transparency Checkerboard Pattern background
                     TransparencyCheckerboard(modifier = Modifier.fillMaxSize())
 
+                    val resBmp = processedBitmap
+                    val srcBmp = sourceBitmap
                     if (isProcessing) {
                         // USER'S ANIMATED GLOWING CELESTIAL ORB WHILE PROCESSING
                         MagicOrbProcessingOverlay(
                             status = progressStatus,
                             progressPercent = progressPercent
                         )
-                    } else if (processedBitmap != null) {
+                    } else if (resBmp != null) {
                         // JADUI REVEAL ANIMATED IMAGE
                         androidx.compose.animation.AnimatedVisibility(
                             visible = showJaduiRevealAnimation,
@@ -283,7 +322,7 @@ fun BackgroundRemoverView(
                         ) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Image(
-                                    bitmap = processedBitmap!!.asImageBitmap(),
+                                    bitmap = resBmp.asImageBitmap(),
                                     contentDescription = "Cutout Result",
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier.fillMaxSize()
@@ -307,10 +346,10 @@ fun BackgroundRemoverView(
                                 }
                             }
                         }
-                    } else if (sourceBitmap != null) {
+                    } else if (srcBmp != null) {
                         // Original Source Image
                         Image(
-                            bitmap = sourceBitmap!!.asImageBitmap(),
+                            bitmap = srcBmp.asImageBitmap(),
                             contentDescription = "Original Photo",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
@@ -342,7 +381,7 @@ fun BackgroundRemoverView(
                             Spacer(modifier = Modifier.height(12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
-                                    onClick = { photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                    onClick = { launchGalleryPicker() },
                                     colors = ButtonDefaults.buttonColors(containerColor = DudiRedPrimary),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
@@ -351,7 +390,7 @@ fun BackgroundRemoverView(
                                     Text("Pick Gallery", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                                 OutlinedButton(
-                                    onClick = { cameraLauncher.launch(null) },
+                                    onClick = { launchCameraWithPermission() },
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -362,10 +401,14 @@ fun BackgroundRemoverView(
                             Spacer(modifier = Modifier.height(6.dp))
                             androidx.compose.material3.TextButton(
                                 onClick = {
-                                    val bmp = com.example.nativecore.SamplePdfGenerator.createSampleOcrBitmap()
-                                    sourceBitmap = bmp
-                                    processedBitmap = null
-                                    outputFile = null
+                                    try {
+                                        val bmp = com.example.nativecore.SamplePdfGenerator.createSampleOcrBitmap()
+                                        sourceBitmap = bmp
+                                        processedBitmap = null
+                                        outputFile = null
+                                    } catch (e: Exception) {
+                                        Toast.makeText(context, "Failed to load sample: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             ) {
                                 Text("⚡ Load Sample Photo For Quick Test", fontSize = 11.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
@@ -383,7 +426,7 @@ fun BackgroundRemoverView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(
-                            onClick = { photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            onClick = { launchGalleryPicker() },
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text("📁 Change Image", fontSize = 11.sp)
@@ -517,7 +560,8 @@ fun BackgroundRemoverView(
         }
 
         // Export & Download Options when result is available
-        if (processedBitmap != null && outputFile != null) {
+        val outFile = outputFile
+        if (processedBitmap != null && outFile != null) {
             Spacer(modifier = Modifier.height(14.dp))
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -539,7 +583,7 @@ fun BackgroundRemoverView(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "High-resolution transparent cutout saved locally in phone storage (${PdfEngineUtils.formatFileSize(outputFile!!.length())}).",
+                        text = "High-resolution transparent cutout saved locally in phone storage (${PdfEngineUtils.formatFileSize(outFile.length())}).",
                         fontSize = 11.5.sp,
                         color = Color(0xFF166534)
                     )
@@ -552,14 +596,16 @@ fun BackgroundRemoverView(
                     ) {
                         Button(
                             onClick = {
-                                outputFile?.let { file ->
-                                    scope.launch {
-                                        val uri = FileExportHelper.saveFileToDownloads(context, file)
+                                scope.launch {
+                                    try {
+                                        val uri = FileExportHelper.saveFileToDownloads(context, outFile)
                                         if (uri != null) {
                                             Toast.makeText(context, "Transparent PNG saved to Downloads! 📥", Toast.LENGTH_SHORT).show()
                                         } else {
                                             Toast.makeText(context, "Failed to save file to Downloads", Toast.LENGTH_SHORT).show()
                                         }
+                                    } catch (e: Exception) {
+                                        Toast.makeText(context, "Download failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             },
@@ -574,13 +620,17 @@ fun BackgroundRemoverView(
 
                         OutlinedButton(
                             onClick = {
-                                val shareUri = PdfEngineUtils.getShareableUri(context, outputFile!!)
-                                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                    type = "image/png"
-                                    putExtra(android.content.Intent.EXTRA_STREAM, shareUri)
-                                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                try {
+                                    val shareUri = PdfEngineUtils.getShareableUri(context, outFile)
+                                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "image/png"
+                                        putExtra(android.content.Intent.EXTRA_STREAM, shareUri)
+                                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(android.content.Intent.createChooser(intent, "Share Cutout Image"))
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Unable to share image: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
                                 }
-                                context.startActivity(android.content.Intent.createChooser(intent, "Share Cutout Image"))
                             },
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f).testTag("btn_share_cutout_png")

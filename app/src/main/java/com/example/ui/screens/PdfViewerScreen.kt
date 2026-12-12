@@ -373,7 +373,13 @@ fun PdfViewerScreen(
                 },
                 errorMsg = openError,
                 onBack = onBack,
-                onBrowsePdf = { openPdfLauncher.launch(arrayOf("application/pdf")) },
+                onBrowsePdf = {
+                    try {
+                        openPdfLauncher.launch(arrayOf("application/pdf"))
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "File picker unavailable: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 onOpenRecentFile = { doc ->
                     val f = File(doc.filePath)
                     if (f.exists()) {
@@ -384,8 +390,12 @@ fun PdfViewerScreen(
                     }
                 },
                 onOpenSample = {
-                    val sampleUri = SamplePdfGenerator.createSamplePdf(context, "Dudi_Reader_Guide.pdf", 4)
-                    loadLocalUri(sampleUri)
+                    try {
+                        val sampleUri = SamplePdfGenerator.createSamplePdf(context, "Dudi_Reader_Guide.pdf", 4)
+                        loadLocalUri(sampleUri)
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "Unable to create sample PDF: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                    }
                 }
             )
         } else {
@@ -452,7 +462,13 @@ fun PdfViewerScreen(
                                         Text("Back")
                                     }
                                     Button(
-                                        onClick = { openPdfLauncher.launch(arrayOf("application/pdf")) },
+                                        onClick = {
+                                            try {
+                                                openPdfLauncher.launch(arrayOf("application/pdf"))
+                                            } catch (e: Exception) {
+                                                Toast.makeText(context, "File picker unavailable: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
                                         colors = ButtonDefaults.buttonColors(containerColor = DudiRedPrimary)
                                     ) {
                                         Text("Choose Another")
@@ -685,7 +701,13 @@ fun PdfViewerScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 // Open another PDF
                                 IconButton(
-                                    onClick = { openPdfLauncher.launch(arrayOf("application/pdf")) },
+                                    onClick = {
+                                        try {
+                                            openPdfLauncher.launch(arrayOf("application/pdf"))
+                                        } catch (e: Exception) {
+                                            Toast.makeText(context, "File picker unavailable: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .testTag("btn_viewer_open_pdf")
@@ -863,11 +885,15 @@ fun PdfViewerScreen(
                                                 leadingIcon = { Icon(Icons.Default.Print, contentDescription = null) },
                                                 onClick = {
                                                     showMoreMenu = false
-                                                    PdfViewerEngine.printPdfFile(
-                                                        context,
-                                                        loadedFile,
-                                                        activeDisplayName.ifBlank { loadedFile.name }
-                                                    )
+                                                    try {
+                                                        PdfViewerEngine.printPdfFile(
+                                                            context,
+                                                            loadedFile,
+                                                            activeDisplayName.ifBlank { loadedFile.name }
+                                                        )
+                                                    } catch (e: Exception) {
+                                                        Toast.makeText(context, "Printing unavailable: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                                    }
                                                 }
                                             )
 
@@ -877,8 +903,12 @@ fun PdfViewerScreen(
                                                     leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = DudiRedPrimary) },
                                                     onClick = {
                                                         showMoreMenu = false
-                                                        val shareUri = PdfEngineUtils.getShareableUri(context, loadedFile)
-                                                        onOpenInEditor(shareUri)
+                                                        try {
+                                                            val shareUri = PdfEngineUtils.getShareableUri(context, loadedFile)
+                                                            onOpenInEditor(shareUri)
+                                                        } catch (e: Exception) {
+                                                            Toast.makeText(context, "Cannot open in editor: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                                        }
                                                     }
                                                 )
                                             }
@@ -1241,8 +1271,9 @@ fun PdfViewerScreen(
     }
 
     // --- DOCUMENT INFO DIALOG ---
-    if (showDocInfoDialog && activeFile != null) {
-        val f = activeFile!!
+    val docInfoFile = activeFile
+    if (showDocInfoDialog && docInfoFile != null) {
+        val f = docInfoFile
         val meta = session?.firstPageMeta
         AlertDialog(
             onDismissRequest = { showDocInfoDialog = false },

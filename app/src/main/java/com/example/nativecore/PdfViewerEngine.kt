@@ -255,7 +255,11 @@ object PdfViewerEngine {
                 }
             }
         }
-        printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+        try {
+            printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
     }
 
     /**

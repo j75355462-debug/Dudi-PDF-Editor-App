@@ -89,6 +89,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
@@ -103,7 +104,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -176,20 +179,38 @@ fun ToolDetailScreen(
         }
     }
 
+    val detailScope = rememberCoroutineScope()
+    fun safeLaunch(action: () -> Unit) {
+        try {
+            action()
+        } catch (e: Exception) {
+            Toast.makeText(context, "Unable to open picker: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     // Launchers
     val pickSinglePdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            try {
-                selectedSinglePdfUri = uri
-                val temp = PdfEngineUtils.createTempFileFromUri(context, uri)
-                selectedSinglePdfPages = PdfEngineUtils.getPdfPageCount(temp)
-                temp.delete()
-            } catch (e: Exception) {
-                Toast.makeText(context, "Failed to load PDF file: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                selectedSinglePdfUri = null
-                selectedSinglePdfPages = 0
+            selectedSinglePdfUri = uri
+            detailScope.launch {
+                try {
+                    val pages = withContext(Dispatchers.IO) {
+                        var temp: java.io.File? = null
+                        try {
+                            temp = PdfEngineUtils.createTempFileFromUri(context, uri)
+                            PdfEngineUtils.getPdfPageCount(temp)
+                        } finally {
+                            temp?.delete()
+                        }
+                    }
+                    selectedSinglePdfPages = pages
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Failed to load PDF file: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                    selectedSinglePdfUri = null
+                    selectedSinglePdfPages = 0
+                }
             }
         }
     }
@@ -461,33 +482,54 @@ fun ToolDetailScreen(
 
                     OutlinedButton(
                         onClick = {
-                            when (tool.id) {
-                                "merge_pdf" -> {
-                                    val u1 = SamplePdfGenerator.createSamplePdf(context, "Dudi_Sample_Part1.pdf", 2)
-                                    val u2 = SamplePdfGenerator.createSamplePdf(context, "Dudi_Sample_Part2.pdf", 3)
-                                    selectedMultiplePdfUris.clear()
-                                    selectedMultiplePdfUris.add(u1)
-                                    selectedMultiplePdfUris.add(u2)
-                                    Toast.makeText(context, "2 Sample PDFs Loaded for Merge!", Toast.LENGTH_SHORT).show()
+                            try {
+                                when (tool.id) {
+                                    "merge_pdf" -> {
+                                        val u1 = SamplePdfGenerator.createSamplePdf(context, "Dudi_Sample_Part1.pdf", 2)
+                                        val u2 = SamplePdfGenerator.createSamplePdf(context, "Dudi_Sample_Part2.pdf", 3)
+                                        selectedMultiplePdfUris.clear()
+                                        selectedMultiplePdfUris.add(u1)
+                                        selectedMultiplePdfUris.add(u2)
+                                        Toast.makeText(context, "2 Sample PDFs Loaded for Merge!", Toast.LENGTH_SHORT).show()
+                                    }
+                                    "ocr_pdf", "photo_editor" -> {
+                                        photoEditorBitmap = SamplePdfGenerator.createSampleOcrBitmap()
+                                        Toast.makeText(context, "Sample Document Loaded!", Toast.LENGTH_SHORT).show()
+                                    }
+                                    "bg_remover" -> {
+                                        val bmp = SamplePdfGenerator.createSampleOcrBitmap()
+                                        val f = PdfEngineUtils.getOutputFile(context, "Dudi_Sample_Bg_${System.currentTimeMillis()}", "jpg")
+                                        java.io.FileOutputStream(f).use { out ->
+                                            bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                                        }
+                                        selectedSinglePdfUri = PdfEngineUtils.getShareableUri(context, f)
+                                        selectedSinglePdfPages = 1
+                                        Toast.makeText(context, "Sample Image Loaded!", Toast.LENGTH_SHORT).show()
+                                    }
+                                    "image_to_pdf" -> {
+                                        val bmp = SamplePdfGenerator.createSampleOcrBitmap()
+                                        val f1 = PdfEngineUtils.getOutputFile(context, "Dudi_Sample_Image1_${System.currentTimeMillis()}", "jpg")
+                                        java.io.FileOutputStream(f1).use { out ->
+                                            bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                                        }
+                                        val f2 = PdfEngineUtils.getOutputFile(context, "Dudi_Sample_Image2_${System.currentTimeMillis()}", "jpg")
+                                        java.io.FileOutputStream(f2).use { out ->
+                                            bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                                        }
+                                        selectedImageUris.clear()
+                                        selectedImageUris.add(PdfEngineUtils.getShareableUri(context, f1))
+                                        selectedImageUris.add(PdfEngineUtils.getShareableUri(context, f2))
+                                        Toast.makeText(context, "Sample Images Loaded!", Toast.LENGTH_SHORT).show()
+                                    }
+                                    else -> {
+                                        val u = SamplePdfGenerator.createSamplePdf(context, "Dudi_Sample_Document.pdf", 4)
+                                        selectedSinglePdfUri = u
+                                        selectedSinglePdfPages = 4
+                                        Toast.makeText(context, "Sample 4-Page PDF Loaded!", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
-                                "ocr_pdf", "photo_editor" -> {
-                                    photoEditorBitmap = SamplePdfGenerator.createSampleOcrBitmap()
-                                    Toast.makeText(context, "Sample Document Loaded!", Toast.LENGTH_SHORT).show()
-                                }
-                                "image_to_pdf" -> {
-                                    val u1 = SamplePdfGenerator.createSamplePdf(context, "Dudi_Sample_Page1.pdf", 1)
-                                    val u2 = SamplePdfGenerator.createSamplePdf(context, "Dudi_Sample_Page2.pdf", 1)
-                                    selectedImageUris.clear()
-                                    selectedImageUris.add(u1)
-                                    selectedImageUris.add(u2)
-                                    Toast.makeText(context, "Sample Images Loaded!", Toast.LENGTH_SHORT).show()
-                                }
-                                else -> {
-                                    val u = SamplePdfGenerator.createSamplePdf(context, "Dudi_Sample_Document.pdf", 4)
-                                    selectedSinglePdfUri = u
-                                    selectedSinglePdfPages = 4
-                                    Toast.makeText(context, "Sample 4-Page PDF Loaded!", Toast.LENGTH_SHORT).show()
-                                }
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Failed to load sample: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
                             }
                         },
                         shape = RoundedCornerShape(8.dp),
@@ -523,7 +565,7 @@ fun ToolDetailScreen(
 
                 "pdf_to_word" -> PdfToWordView(
                     selectedUri = selectedSinglePdfUri,
-                    onPickPdf = { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) },
+                    onPickPdf = { safeLaunch { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) } },
                     onConvert = {
                         selectedSinglePdfUri?.let { viewModel.convertPdfToWord(it) } ?: Toast.makeText(context, "Please select a PDF document first!", Toast.LENGTH_SHORT).show()
                     },
@@ -532,7 +574,7 @@ fun ToolDetailScreen(
 
                 "merge_pdf" -> MergePdfView(
                     uris = selectedMultiplePdfUris,
-                    onPickPdfs = { pickMultiplePdfLauncher.launch(arrayOf("application/pdf")) },
+                    onPickPdfs = { safeLaunch { pickMultiplePdfLauncher.launch(arrayOf("application/pdf")) } },
                     onRemoveUri = { selectedMultiplePdfUris.remove(it) },
                     onMoveLeft = { index ->
                         if (index > 0) {
@@ -568,13 +610,17 @@ fun ToolDetailScreen(
 
                 "ocr_pdf" -> OcrPdfView(
                     bitmap = photoEditorBitmap,
-                    onPickPhoto = { pickSinglePhotoLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onPickPhoto = { safeLaunch { pickSinglePhotoLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                     onTakePhoto = { showInAppScannerForOcr = true },
                     onPickSample = { type ->
-                        photoEditorBitmap = if (type == 1) {
-                            com.example.nativecore.SamplePdfGenerator.createSampleHindiOcrBitmap()
-                        } else {
-                            com.example.nativecore.SamplePdfGenerator.createSampleOcrBitmap()
+                        try {
+                            photoEditorBitmap = if (type == 1) {
+                                com.example.nativecore.SamplePdfGenerator.createSampleHindiOcrBitmap()
+                            } else {
+                                com.example.nativecore.SamplePdfGenerator.createSampleOcrBitmap()
+                            }
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Failed to load sample: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
                         }
                     },
                     onRunOcr = {
@@ -587,7 +633,7 @@ fun ToolDetailScreen(
                 "compress_pdf" -> CompressPdfView(
                     selectedUri = selectedSinglePdfUri,
                     pageCount = selectedSinglePdfPages,
-                    onPickPdf = { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) },
+                    onPickPdf = { safeLaunch { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) } },
                     onCompress = { level ->
                         selectedSinglePdfUri?.let { viewModel.compressPdf(it, level) } ?: Toast.makeText(context, "Please select a PDF document first!", Toast.LENGTH_SHORT).show()
                     },
@@ -599,7 +645,7 @@ fun ToolDetailScreen(
                     pageCount = selectedSinglePdfPages,
                     activePageIndices = activePageIndices,
                     onRemovePageIndex = { activePageIndices.remove(it) },
-                    onPickPdf = { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) },
+                    onPickPdf = { safeLaunch { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) } },
                     onSplit = { range ->
                         selectedSinglePdfUri?.let { viewModel.splitPdf(it, range) } ?: Toast.makeText(context, "Please select a PDF document first!", Toast.LENGTH_SHORT).show()
                     },
@@ -608,7 +654,7 @@ fun ToolDetailScreen(
 
                 "image_to_pdf" -> ImageToPdfView(
                     imageUris = selectedImageUris,
-                    onPickImages = { pickPhotosLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onPickImages = { safeLaunch { pickPhotosLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                     onRemoveUri = { selectedImageUris.remove(it) },
                     onConvert = { margin, fit ->
                         if (selectedImageUris.isNotEmpty()) {
@@ -622,7 +668,7 @@ fun ToolDetailScreen(
 
                 "protect_pdf" -> ProtectPdfView(
                     selectedUri = selectedSinglePdfUri,
-                    onPickPdf = { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) },
+                    onPickPdf = { safeLaunch { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) } },
                     onProtect = { pass, perms ->
                         selectedSinglePdfUri?.let { viewModel.protectPdf(it, pass, perms) } ?: Toast.makeText(context, "Please select a PDF document first!", Toast.LENGTH_SHORT).show()
                     },
@@ -631,7 +677,7 @@ fun ToolDetailScreen(
 
                 "sign_pdf" -> SignPdfView(
                     selectedUri = selectedSinglePdfUri,
-                    onPickPdf = { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) },
+                    onPickPdf = { safeLaunch { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) } },
                     onSign = { name, text, bitmap, x, y ->
                         selectedSinglePdfUri?.let { viewModel.signPdf(it, name, text, bitmap, x, y) } ?: Toast.makeText(context, "Please select a PDF document first!", Toast.LENGTH_SHORT).show()
                     },
@@ -640,7 +686,7 @@ fun ToolDetailScreen(
 
                 "pdf_watermark" -> WatermarkPdfView(
                     selectedUri = selectedSinglePdfUri,
-                    onPickPdf = { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) },
+                    onPickPdf = { safeLaunch { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) } },
                     onAddWatermark = { text, opacity ->
                         selectedSinglePdfUri?.let { viewModel.addWatermark(it, text, opacity) } ?: Toast.makeText(context, "Please select a PDF document first!", Toast.LENGTH_SHORT).show()
                     },
@@ -655,7 +701,7 @@ fun ToolDetailScreen(
                 "rotate_pdf" -> RotatePdfView(
                     selectedUri = selectedSinglePdfUri,
                     pageCount = selectedSinglePdfPages,
-                    onPickPdf = { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) },
+                    onPickPdf = { safeLaunch { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) } },
                     onRotate = { deg ->
                         selectedSinglePdfUri?.let { viewModel.rotatePdf(it, deg) } ?: Toast.makeText(context, "Please select a PDF document first!", Toast.LENGTH_SHORT).show()
                     },
@@ -665,7 +711,7 @@ fun ToolDetailScreen(
                 "delete_pages" -> DeletePagesView(
                     selectedUri = selectedSinglePdfUri,
                     pageCount = selectedSinglePdfPages,
-                    onPickPdf = { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) },
+                    onPickPdf = { safeLaunch { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) } },
                     onDeletePages = { pages ->
                         selectedSinglePdfUri?.let { viewModel.deletePages(it, pages) } ?: Toast.makeText(context, "Please select a PDF document first!", Toast.LENGTH_SHORT).show()
                     },
@@ -674,7 +720,7 @@ fun ToolDetailScreen(
 
                 "photo_editor" -> PhotoEditorView(
                     bitmap = photoEditorBitmap,
-                    onPickPhoto = { pickSinglePhotoLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onPickPhoto = { safeLaunch { pickSinglePhotoLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                     onTakePhoto = { showInAppScannerForOcr = true },
                     onExport = { bmp, filter, strokes, annot, rot, isPdf ->
                         viewModel.exportEditedPhoto(bmp, filter, strokes, annot, rot, isPdf)
@@ -696,7 +742,7 @@ fun ToolDetailScreen(
 
                 "pdf_tts" -> PdfTtsView(
                     selectedUri = selectedSinglePdfUri,
-                    onPickPdf = { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) },
+                    onPickPdf = { safeLaunch { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) } },
                     viewModel = viewModel,
                     isProcessing = isProcessing
                 )
@@ -705,7 +751,7 @@ fun ToolDetailScreen(
                     tool = tool,
                     selectedUri = selectedSinglePdfUri,
                     pageCount = selectedSinglePdfPages,
-                    onPickPdf = { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) },
+                    onPickPdf = { safeLaunch { pickSinglePdfLauncher.launch(arrayOf("application/pdf")) } },
                     viewModel = viewModel,
                     isProcessing = isProcessing
                 )
@@ -1409,10 +1455,18 @@ private fun OcrPdfView(
                         // 1. Copy All Text
                         OutlinedButton(
                             onClick = {
-                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                val clip = android.content.ClipData.newPlainText("Extracted OCR Text", ocrText)
-                                clipboard.setPrimaryClip(clip)
-                                Toast.makeText(context, "Text copied to clipboard! 📋", Toast.LENGTH_SHORT).show()
+                                try {
+                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    if (clipboard != null) {
+                                        val clip = android.content.ClipData.newPlainText("Extracted OCR Text", ocrText)
+                                        clipboard.setPrimaryClip(clip)
+                                        Toast.makeText(context, "Text copied to clipboard! 📋", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "Clipboard unavailable", Toast.LENGTH_SHORT).show()
+                                    }
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Copy failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                }
                             },
                             shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = DudiRedPrimary),
@@ -3223,9 +3277,9 @@ private fun UniversalNativeToolView(
                             Text("• Safe File Size Limit: 60 MB", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
-                    if (ramBoostResult != null) {
+                    ramBoostResult?.let { boostMsg ->
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(ramBoostResult!!, fontSize = 11.5.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
+                        Text(boostMsg, fontSize = 11.5.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -3233,7 +3287,7 @@ private fun UniversalNativeToolView(
                     Text("Native CPU & RAM Speed Benchmark", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = DudiRedPrimary)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("Tests multi-core math performance and device memory bandwidth on your hardware.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (benchmarkResult != null) {
+                    benchmarkResult?.let { resultMsg ->
                         Spacer(modifier = Modifier.height(10.dp))
                         Surface(
                             color = Color(0xFFF0FDF4),
@@ -3241,7 +3295,7 @@ private fun UniversalNativeToolView(
                             border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF86EFAC)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(benchmarkResult!!, modifier = Modifier.padding(12.dp), fontSize = 12.sp, color = Color(0xFF166534), fontWeight = FontWeight.SemiBold)
+                            Text(resultMsg, modifier = Modifier.padding(12.dp), fontSize = 12.sp, color = Color(0xFF166534), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -3289,18 +3343,22 @@ private fun UniversalNativeToolView(
 
                     // Live thumbnail document preview card (As requested)
                     if (selectedUri != null) {
-                        val previewBitmap = remember(selectedUri) {
-                            try {
-                                val tempFile = PdfEngineUtils.createTempFileFromUri(context, selectedUri)
-                                val bmp = PdfEngineUtils.renderPdfPageToBitmap(tempFile, 0, 320)
-                                tempFile.delete()
-                                bmp
-                            } catch (e: Exception) {
-                                null
+                        val previewBitmap by produceState<Bitmap?>(initialValue = null, selectedUri) {
+                            value = withContext(Dispatchers.IO) {
+                                var tempFile: java.io.File? = null
+                                try {
+                                    tempFile = PdfEngineUtils.createTempFileFromUri(context, selectedUri)
+                                    PdfEngineUtils.renderPdfPageToBitmap(tempFile, 0, 320)
+                                } catch (_: Exception) {
+                                    null
+                                } finally {
+                                    tempFile?.delete()
+                                }
                             }
                         }
 
-                        if (previewBitmap != null) {
+                        val currentPreviewBitmap = previewBitmap
+                        if (currentPreviewBitmap != null) {
                             Spacer(modifier = Modifier.height(10.dp))
                             Card(
                                 modifier = Modifier
@@ -3314,7 +3372,7 @@ private fun UniversalNativeToolView(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     androidx.compose.foundation.Image(
-                                        bitmap = previewBitmap.asImageBitmap(),
+                                        bitmap = currentPreviewBitmap.asImageBitmap(),
                                         contentDescription = "Document Live Preview",
                                         modifier = Modifier
                                             .size(72.dp)
@@ -3468,7 +3526,13 @@ private fun UniversalNativeToolView(
                                                 Text("📷 Capture Page", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                             }
                                             OutlinedButton(
-                                                onClick = { multipleScannerPickerLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                                onClick = {
+                                                    try {
+                                                        multipleScannerPickerLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                    } catch (e: Exception) {
+                                                        Toast.makeText(context, "Gallery unavailable: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                },
                                                 shape = RoundedCornerShape(8.dp),
                                                 modifier = Modifier.weight(1f)
                                             ) {
@@ -3478,11 +3542,15 @@ private fun UniversalNativeToolView(
                                         Spacer(modifier = Modifier.height(6.dp))
                                         androidx.compose.material3.TextButton(
                                             onClick = {
-                                                val bmp = com.example.nativecore.SamplePdfGenerator.createSampleOcrBitmap()
-                                                val f = com.example.nativecore.PdfEngineUtils.getOutputFile(context, "SamplePage_${System.currentTimeMillis()}", "jpg")
-                                                java.io.FileOutputStream(f).use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 95, out) }
-                                                val u = com.example.nativecore.PdfEngineUtils.getShareableUri(context, f)
-                                                scannedImages = listOf(u)
+                                                try {
+                                                    val bmp = com.example.nativecore.SamplePdfGenerator.createSampleOcrBitmap()
+                                                    val f = com.example.nativecore.PdfEngineUtils.getOutputFile(context, "SamplePage_${System.currentTimeMillis()}", "jpg")
+                                                    java.io.FileOutputStream(f).use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 95, out) }
+                                                    val u = com.example.nativecore.PdfEngineUtils.getShareableUri(context, f)
+                                                    scannedImages = listOf(u)
+                                                } catch (e: Exception) {
+                                                    Toast.makeText(context, "Failed to load sample: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                                }
                                             }
                                         ) {
                                             Text("⚡ Load Instant Test Document", fontSize = 11.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
@@ -3514,7 +3582,13 @@ private fun UniversalNativeToolView(
                                         Text("+ 📷 Add Page", fontSize = 11.sp)
                                     }
                                     OutlinedButton(
-                                        onClick = { multipleScannerPickerLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                        onClick = {
+                                            try {
+                                                multipleScannerPickerLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                            } catch (e: Exception) {
+                                                Toast.makeText(context, "Gallery unavailable: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
                                         shape = RoundedCornerShape(8.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
@@ -3594,19 +3668,38 @@ private fun UniversalNativeToolView(
                         "pdf_viewer_native" -> {
                             Spacer(modifier = Modifier.height(14.dp))
                             selectedUri?.let { uri ->
-                                val tempFile = remember(uri) {
-                                    try {
-                                        PdfEngineUtils.createTempFileFromUri(context, uri)
-                                    } catch (e: Exception) {
-                                        null
+                                val viewerDocState by produceState<Triple<Boolean, java.io.File?, Int>>(
+                                    initialValue = Triple(true, null, 0),
+                                    uri
+                                ) {
+                                    value = withContext(Dispatchers.IO) {
+                                        try {
+                                            val f = PdfEngineUtils.createTempFileFromUri(context, uri)
+                                            val count = PdfEngineUtils.getPdfPageCount(f)
+                                            Triple(false, f, count)
+                                        } catch (_: Exception) {
+                                            Triple(false, null, 0)
+                                        }
                                     }
                                 }
-                                if (tempFile != null) {
-                                    val pageCount = remember(tempFile) { PdfEngineUtils.getPdfPageCount(tempFile) }
+                                val viewerFile = viewerDocState.second
+                                val viewerPageCount = viewerDocState.third
+
+                                DisposableEffect(viewerFile) {
+                                    onDispose {
+                                        viewerFile?.delete()
+                                    }
+                                }
+
+                                if (viewerDocState.first) {
+                                    Box(modifier = Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator(color = DudiRedPrimary)
+                                    }
+                                } else if (viewerFile != null && viewerPageCount > 0) {
                                     Column(modifier = Modifier.fillMaxWidth()) {
                                         Text("Native Offline PDF Reader Mode", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFF15803D))
                                         Spacer(modifier = Modifier.height(8.dp))
-                                        
+
                                         LazyColumn(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -3616,15 +3709,17 @@ private fun UniversalNativeToolView(
                                                 .padding(6.dp),
                                             verticalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            items(pageCount) { index ->
-                                                val pageBitmap = remember(tempFile, index) {
-                                                    try {
-                                                        PdfEngineUtils.renderPdfPageToBitmap(tempFile, index, 800)
-                                                    } catch (e: Exception) {
-                                                        null
+                                            items(viewerPageCount) { index ->
+                                                val pageBitmap by produceState<Bitmap?>(initialValue = null, viewerFile, index) {
+                                                    value = withContext(Dispatchers.IO) {
+                                                        try {
+                                                            PdfEngineUtils.renderPdfPageToBitmap(viewerFile, index, 800)
+                                                        } catch (_: Exception) {
+                                                            null
+                                                        }
                                                     }
                                                 }
-                                                
+
                                                 Card(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     shape = RoundedCornerShape(6.dp),
@@ -3632,10 +3727,11 @@ private fun UniversalNativeToolView(
                                                     border = androidx.compose.foundation.BorderStroke(0.8.dp, Color.LightGray)
                                                 ) {
                                                     Column(modifier = Modifier.padding(6.dp)) {
-                                                        Text("Page ${index + 1} of ${pageCount}", fontSize = 10.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 2.dp))
-                                                        if (pageBitmap != null) {
+                                                        Text("Page ${index + 1} of $viewerPageCount", fontSize = 10.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 2.dp))
+                                                        val currentPageBmp = pageBitmap
+                                                        if (currentPageBmp != null) {
                                                             androidx.compose.foundation.Image(
-                                                                bitmap = pageBitmap.asImageBitmap(),
+                                                                bitmap = currentPageBmp.asImageBitmap(),
                                                                 contentDescription = "Page ${index + 1}",
                                                                 modifier = Modifier.fillMaxWidth()
                                                             )
@@ -3730,7 +3826,13 @@ private fun UniversalNativeToolView(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 OutlinedButton(
-                                    onClick = { pickSecondPdfLauncher.launch(arrayOf("application/pdf")) },
+                                    onClick = {
+                                        try {
+                                            pickSecondPdfLauncher.launch(arrayOf("application/pdf"))
+                                        } catch (e: Exception) {
+                                            Toast.makeText(context, "File picker unavailable: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
                                     shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
@@ -3742,9 +3844,13 @@ private fun UniversalNativeToolView(
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        val u = com.example.nativecore.SamplePdfGenerator.createSamplePdf(context, "Dudi_Sample_Compare_Doc2.pdf", 3)
-                                        secondCompareUri = u
-                                        android.widget.Toast.makeText(context, "Sample Doc 2 Loaded!", android.widget.Toast.LENGTH_SHORT).show()
+                                        try {
+                                            val u = com.example.nativecore.SamplePdfGenerator.createSamplePdf(context, "Dudi_Sample_Compare_Doc2.pdf", 3)
+                                            secondCompareUri = u
+                                            android.widget.Toast.makeText(context, "Sample Doc 2 Loaded!", android.widget.Toast.LENGTH_SHORT).show()
+                                        } catch (e: Exception) {
+                                            Toast.makeText(context, "Failed to load sample: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                        }
                                     },
                                     shape = RoundedCornerShape(8.dp)
                                 ) {

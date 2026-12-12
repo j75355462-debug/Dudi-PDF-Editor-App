@@ -15,48 +15,71 @@ class PdfToSpeechEngine(
     private var isInitialized = false
 
     init {
-        tts = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts?.setLanguage(Locale.US)
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
-                    override fun onDone(utteranceId: String?) {
-                        onSpeechCompleted()
+        try {
+            tts = TextToSpeech(context) { status ->
+                try {
+                    if (status == TextToSpeech.SUCCESS) {
+                        tts?.setLanguage(Locale.US)
+                        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {}
+                            override fun onDone(utteranceId: String?) {
+                                onSpeechCompleted()
+                            }
+                            override fun onError(utteranceId: String?) {
+                                onSpeechCompleted()
+                            }
+                        })
+                        isInitialized = true
+                        onInitCompleted(true)
+                    } else {
+                        onInitCompleted(false)
                     }
-                    override fun onError(utteranceId: String?) {
-                        onSpeechCompleted()
-                    }
-                })
-                isInitialized = true
-                onInitCompleted(true)
-            } else {
-                onInitCompleted(false)
+                } catch (_: Exception) {
+                    isInitialized = false
+                    onInitCompleted(false)
+                }
             }
+        } catch (_: Exception) {
+            tts = null
+            isInitialized = false
+            onInitCompleted(false)
         }
     }
 
     fun speak(text: String, langCode: String = "en", speechRate: Float = 1.0f) {
         if (isInitialized && text.isNotBlank()) {
-            val locale = when (langCode.lowercase()) {
-                "hi" -> Locale("hi", "IN")
-                "ru" -> Locale("ru", "RU")
-                "es" -> Locale("es", "ES")
-                "fr" -> Locale.FRANCE
-                else -> Locale.US
+            try {
+                val locale = when (langCode.lowercase()) {
+                    "hi" -> Locale("hi", "IN")
+                    "ru" -> Locale("ru", "RU")
+                    "es" -> Locale("es", "ES")
+                    "fr" -> Locale.FRANCE
+                    else -> Locale.US
+                }
+                tts?.setLanguage(locale)
+                tts?.setSpeechRate(speechRate)
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "DUDI_TTS_UTILITY")
+            } catch (_: Exception) {
+                onSpeechCompleted()
             }
-            tts?.setLanguage(locale)
-            tts?.setSpeechRate(speechRate)
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "DUDI_TTS_UTILITY")
         }
     }
 
     fun stop() {
-        tts?.stop()
+        try {
+            tts?.stop()
+        } catch (_: Exception) {
+        }
     }
 
     fun shutdown() {
-        tts?.stop()
-        tts?.shutdown()
-        tts = null
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Exception) {
+        } finally {
+            tts = null
+            isInitialized = false
+        }
     }
 }

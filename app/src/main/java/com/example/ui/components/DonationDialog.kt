@@ -121,10 +121,18 @@ fun DonationDialog(
                                 context.startActivity(upiIntent)
                             } catch (e: Exception) {
                                 // Fallback: copy to clipboard
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                val clip = android.content.ClipData.newPlainText("UPI ID", upiId)
-                                clipboard.setPrimaryClip(clip)
-                                Toast.makeText(context, "No UPI apps found! UPI ID copied to clipboard: $upiId", Toast.LENGTH_LONG).show()
+                                try {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    if (clipboard != null) {
+                                        val clip = android.content.ClipData.newPlainText("UPI ID", upiId)
+                                        clipboard.setPrimaryClip(clip)
+                                        Toast.makeText(context, "No UPI apps found! UPI ID copied to clipboard: $upiId", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        Toast.makeText(context, "UPI ID: $upiId", Toast.LENGTH_LONG).show()
+                                    }
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "UPI ID: $upiId", Toast.LENGTH_LONG).show()
+                                }
                             }
                         }
                 ) {

@@ -168,13 +168,21 @@ fun InAppPdfViewerDialog(
                             // Share Button
                             IconButton(
                                 onClick = {
-                                    val uri = PdfEngineUtils.getShareableUri(context, file)
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "application/pdf"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    try {
+                                        val uri = PdfEngineUtils.getShareableUri(context, file)
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/pdf"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(shareIntent, "Share Document"))
+                                    } catch (e: Exception) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Unable to share file: ${e.localizedMessage}",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
                                     }
-                                    context.startActivity(Intent.createChooser(shareIntent, "Share Document"))
                                 },
                                 modifier = Modifier.testTag("btn_viewer_share")
                             ) {
@@ -193,11 +201,12 @@ fun InAppPdfViewerDialog(
                         .background(Color(0xFF1E293B))
                         .transformable(state = transformState)
                 ) {
+                    val bmp = pageBitmap
                     if (isLoadingPage) {
                         CircularProgressIndicator(color = DudiRedPrimary)
-                    } else if (pageBitmap != null) {
+                    } else if (bmp != null && !bmp.isRecycled) {
                         Image(
-                            bitmap = pageBitmap!!.asImageBitmap(),
+                            bitmap = bmp.asImageBitmap(),
                             contentDescription = "PDF Page ${currentPageIndex + 1}",
                             modifier = Modifier
                                 .graphicsLayer(

@@ -208,9 +208,9 @@ fun RemoteConfigInspectorDialog(
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (syncResultMsg != null) {
+                        syncResultMsg?.let { msg ->
                             Text(
-                                text = syncResultMsg!!,
+                                text = msg,
                                 fontSize = 11.sp,
                                 color = DudiRedPrimary,
                                 fontWeight = FontWeight.Medium,

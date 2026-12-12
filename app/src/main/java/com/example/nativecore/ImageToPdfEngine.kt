@@ -42,73 +42,82 @@ object ImageToPdfEngine {
     ): File = withContext(Dispatchers.IO) {
         val pdfDocument = PdfDocument()
         val total = imageUris.size.coerceAtLeast(1)
+        var addedPages = 0
 
-        for ((index, uri) in imageUris.withIndex()) {
-            var bitmap: Bitmap? = null
-            try {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    bitmap = BitmapFactory.decodeStream(stream)
+        try {
+            for ((index, uri) in imageUris.withIndex()) {
+                var bitmap: Bitmap? = null
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        bitmap = BitmapFactory.decodeStream(stream)
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
 
-            if (bitmap != null) {
-                val isLandscape = bitmap!!.width > bitmap!!.height
-                val pageWidth = if (isLandscape) A4_HEIGHT else A4_WIDTH
-                val pageHeight = if (isLandscape) A4_WIDTH else A4_HEIGHT
+                val bmp = bitmap
+                if (bmp != null && bmp.width > 0 && bmp.height > 0) {
+                    addedPages++
+                    val isLandscape = bmp.width > bmp.height
+                    val pageWidth = if (isLandscape) A4_HEIGHT else A4_WIDTH
+                    val pageHeight = if (isLandscape) A4_WIDTH else A4_HEIGHT
 
-                val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, index + 1).create()
-                val docPage = pdfDocument.startPage(pageInfo)
-                val canvas = docPage.canvas
+                    val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, addedPages).create()
+                    val docPage = pdfDocument.startPage(pageInfo)
+                    val canvas = docPage.canvas
 
-                // Fill clean white background
-                canvas.drawColor(Color.WHITE)
+                    // Fill clean white background
+                    canvas.drawColor(Color.WHITE)
 
-                val pad = margin.padding.toFloat()
-                val targetArea = RectF(pad, pad, pageWidth - pad, pageHeight - pad)
+                    val pad = margin.padding.toFloat()
+                    val targetArea = RectF(pad, pad, pageWidth - pad, pageHeight - pad)
 
-                val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                    val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
-                when (fitMode) {
-                    ImageFitMode.FIT_PAGE -> {
-                        val imgRatio = bitmap!!.width.toFloat() / bitmap!!.height.toFloat()
-                        val areaRatio = targetArea.width() / targetArea.height()
+                    when (fitMode) {
+                        ImageFitMode.FIT_PAGE -> {
+                            val imgRatio = bmp.width.toFloat() / bmp.height.toFloat()
+                            val areaRatio = targetArea.width() / targetArea.height()
 
-                        val dstRect = if (imgRatio > areaRatio) {
-                            val h = targetArea.width() / imgRatio
-                            val top = targetArea.top + (targetArea.height() - h) / 2
-                            RectF(targetArea.left, top, targetArea.right, top + h)
-                        } else {
-                            val w = targetArea.height() * imgRatio
-                            val left = targetArea.left + (targetArea.width() - w) / 2
-                            RectF(left, targetArea.top, left + w, targetArea.bottom)
+                            val dstRect = if (imgRatio > areaRatio) {
+                                val h = targetArea.width() / imgRatio
+                                val top = targetArea.top + (targetArea.height() - h) / 2
+                                RectF(targetArea.left, top, targetArea.right, top + h)
+                            } else {
+                                val w = targetArea.height() * imgRatio
+                                val left = targetArea.left + (targetArea.width() - w) / 2
+                                RectF(left, targetArea.top, left + w, targetArea.bottom)
+                            }
+                            canvas.drawBitmap(bmp, null, dstRect, paint)
                         }
-                        canvas.drawBitmap(bitmap!!, null, dstRect, paint)
+                        ImageFitMode.STRETCH -> {
+                            canvas.drawBitmap(bmp, null, targetArea, paint)
+                        }
+                        ImageFitMode.CENTER -> {
+                            val left = (pageWidth - bmp.width) / 2f
+                            val top = (pageHeight - bmp.height) / 2f
+                            canvas.drawBitmap(bmp, left, top, paint)
+                        }
                     }
-                    ImageFitMode.STRETCH -> {
-                        canvas.drawBitmap(bitmap!!, null, targetArea, paint)
-                    }
-                    ImageFitMode.CENTER -> {
-                        val left = (pageWidth - bitmap!!.width) / 2f
-                        val top = (pageHeight - bitmap!!.height) / 2f
-                        canvas.drawBitmap(bitmap!!, left, top, paint)
-                    }
+
+                    pdfDocument.finishPage(docPage)
+                    bmp.recycle()
                 }
 
-                pdfDocument.finishPage(docPage)
-                bitmap!!.recycle()
+                onProgress(index + 1, total)
             }
 
-            onProgress(index + 1, total)
-        }
+            if (addedPages == 0) {
+                throw IllegalStateException("Unable to decode selected images into PDF pages.")
+            }
 
-        val outputFile = PdfEngineUtils.getOutputFile(context, "DudiImageDoc", "pdf")
-        FileOutputStream(outputFile).use { out ->
-            pdfDocument.writeTo(out)
+            val outputFile = PdfEngineUtils.getOutputFile(context, "DudiImageDoc", "pdf")
+            FileOutputStream(outputFile).use { out ->
+                pdfDocument.writeTo(out)
+            }
+            outputFile
+        } finally {
+            pdfDocument.close()
         }
-        pdfDocument.close()
-
-        outputFile
     }
 }

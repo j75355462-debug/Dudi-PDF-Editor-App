@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -154,7 +153,11 @@ fun VisualPdfEditorView(
     // Reload page bitmap when page changes
     LaunchedEffect(currentPageIndex, currentPdfFile) {
         val file = currentPdfFile ?: return@LaunchedEffect
-        currentBitmap = PdfPageEditorEngine.loadPageForEditing(file, currentPageIndex, 1080)
+        try {
+            currentBitmap = PdfPageEditorEngine.loadPageForEditing(file, currentPageIndex, 1080)
+        } catch (e: Exception) {
+            Toast.makeText(context, "Error rendering page: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun getOrCreatePageState(page: Int): PageEditState {
@@ -197,8 +200,7 @@ fun VisualPdfEditorView(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(vertical = 4.dp)
     ) {
         // Document Selection Bar
         Card(
@@ -230,7 +232,13 @@ fun VisualPdfEditorView(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
-                        onClick = { pickPdfLauncher.launch(arrayOf("application/pdf")) },
+                        onClick = {
+                            try {
+                                pickPdfLauncher.launch(arrayOf("application/pdf"))
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "File picker unavailable: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text("📁 Pick PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -238,8 +246,12 @@ fun VisualPdfEditorView(
                     if (selectedPdfUri == null) {
                         Button(
                             onClick = {
-                                val u = SamplePdfGenerator.createSamplePdf(context, "Dudi_Sample_Editor_Doc.pdf", 3)
-                                selectedPdfUri = u
+                                try {
+                                    val u = SamplePdfGenerator.createSamplePdf(context, "Dudi_Sample_Editor_Doc.pdf", 3)
+                                    selectedPdfUri = u
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Failed to load sample: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = DudiRedPrimary),
                             shape = RoundedCornerShape(8.dp)
@@ -253,7 +265,8 @@ fun VisualPdfEditorView(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        if (currentPdfFile != null && currentBitmap != null) {
+        val pageBmp = currentBitmap
+        if (currentPdfFile != null && pageBmp != null && pageBmp.width > 0 && pageBmp.height > 0) {
             // Page Navigator Controls
             Row(
                 modifier = Modifier
@@ -300,7 +313,7 @@ fun VisualPdfEditorView(
                     selected = isScanningText,
                     onClick = {
                         val bmp = currentBitmap ?: return@FilterChip
-                        if (isScanningText) return@FilterChip
+                        if (bmp.width <= 0 || bmp.height <= 0 || isScanningText) return@FilterChip
                         isScanningText = true
                         scope.launch {
                             try {
@@ -589,7 +602,7 @@ fun VisualPdfEditorView(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(currentBitmap!!.width.toFloat() / currentBitmap!!.height.toFloat())
+                        .aspectRatio(pageBmp.width.toFloat() / pageBmp.height.toFloat())
                         .clip(RoundedCornerShape(12.dp))
                 ) {
                     val boxW = maxWidth
@@ -597,7 +610,7 @@ fun VisualPdfEditorView(
 
                     // Base Page Bitmap
                     Image(
-                        bitmap = currentBitmap!!.asImageBitmap(),
+                        bitmap = pageBmp.asImageBitmap(),
                         contentDescription = "PDF Page Canvas",
                         contentScale = ContentScale.FillBounds,
                         modifier = Modifier.fillMaxSize()
@@ -724,7 +737,11 @@ fun VisualPdfEditorView(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 IconButton(
-                                    onClick = { currentState.textItems.removeAt(idx) },
+                                    onClick = {
+                                        if (idx in currentState.textItems.indices) {
+                                            currentState.textItems.removeAt(idx)
+                                        }
+                                    },
                                     modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(Icons.Default.Delete, contentDescription = "Remove", tint = Color.Red, modifier = Modifier.size(18.dp))

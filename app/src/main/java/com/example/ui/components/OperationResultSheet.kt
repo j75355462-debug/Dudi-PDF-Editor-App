@@ -214,10 +214,18 @@ fun OperationResultSheet(
 
                         OutlinedButton(
                             onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val clip = ClipData.newPlainText("Extracted Text", result.extractedText)
-                                clipboard.setPrimaryClip(clip)
-                                Toast.makeText(context, "Text copied to clipboard", Toast.LENGTH_SHORT).show()
+                                try {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    if (clipboard != null) {
+                                        val clip = ClipData.newPlainText("Extracted Text", result.extractedText)
+                                        clipboard.setPrimaryClip(clip)
+                                        Toast.makeText(context, "Text copied to clipboard", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "Clipboard unavailable", Toast.LENGTH_SHORT).show()
+                                    }
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Copy failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                }
                             },
                             modifier = Modifier.height(30.dp),
                             shape = RoundedCornerShape(6.dp)
@@ -326,20 +334,27 @@ fun OperationResultSheet(
                     // 4. Share File Intent
                     Button(
                         onClick = {
-                            val uri = PdfEngineUtils.getShareableUri(context, result.outputFile)
-                            val mime = if (result.outputFile.name.endsWith(".docx")) {
-                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                            } else if (result.outputFile.name.endsWith(".jpg")) {
-                                "image/jpeg"
-                            } else {
-                                "application/pdf"
+                            try {
+                                val uri = PdfEngineUtils.getShareableUri(context, result.outputFile)
+                                val name = result.outputFile.name
+                                val mime = when {
+                                    name.endsWith(".docx", ignoreCase = true) ->
+                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                                    name.endsWith(".png", ignoreCase = true) -> "image/png"
+                                    name.endsWith(".jpg", ignoreCase = true) || name.endsWith(".jpeg", ignoreCase = true) -> "image/jpeg"
+                                    name.endsWith(".txt", ignoreCase = true) -> "text/plain"
+                                    name.endsWith(".csv", ignoreCase = true) -> "text/csv"
+                                    else -> "application/pdf"
+                                }
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = mime
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Share Document via"))
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Unable to share file: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
                             }
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = mime
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(Intent.createChooser(shareIntent, "Share Document via"))
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
